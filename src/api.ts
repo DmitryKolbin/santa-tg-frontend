@@ -2,7 +2,7 @@ export interface TelegramApp {
   initData: string;
   initDataUnsafe: {
     start_param?: string;
-    user?: { allows_write_to_pm?: boolean };
+    user?: { id?: number; allows_write_to_pm?: boolean };
   };
   colorScheme: string;
   ready(): void;
@@ -78,6 +78,8 @@ export interface Game {
   creator_name: string;
   single_cycle: boolean;
   allow_mutual_pairs: boolean;
+  /** Every santa is disclosed to their receiver when the game is finished. */
+  reveal_pairs: boolean;
   started: boolean;
   /** Archived by the organizer; chats keep working, the setup is frozen. */
   finished: boolean;
@@ -112,6 +114,8 @@ export interface Thread {
   counterpart_name?: string;
   tracking_number: string;
   received: boolean;
+  /** On the "santa" side a revealed thread carries the santa's name in counterpart_name. */
+  reveal: "" | "requested" | "declined" | "revealed";
   unread_count: number;
   read_only: boolean;
 }

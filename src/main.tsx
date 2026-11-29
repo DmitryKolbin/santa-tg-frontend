@@ -241,11 +241,39 @@ function Unread({ count, label }: { count: number; label: string }) {
 function gameStatus(g: Pick<Game, "started" | "finished">) {
   return g.finished ? "завершена" : g.started ? "дарим подарки" : "набор";
 }
-function rulesText(single: boolean, mutual: boolean) {
+function rulesText(single: boolean, mutual: boolean, reveal: boolean) {
   return (
     (single ? "одна цепочка" : "можно несколько цепочек") +
     ", " +
-    (mutual ? "взаимные пары разрешены" : "без взаимных пар")
+    (mutual ? "взаимные пары разрешены" : "без взаимных пар") +
+    (reveal ? ", Сант раскроем в конце" : "")
+  );
+}
+function RevealToggle({
+  reveal,
+  setReveal,
+  disabled,
+}: {
+  reveal: boolean;
+  setReveal: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="toggle">
+      <span>
+        Раскрыть Сант в конце
+        <small>
+          Когда организатор завершит игру, бот расскажет каждому, кто был его
+          Сантой. Если выключить, узнать можно только с согласия Санты.
+        </small>
+      </span>
+      <input
+        type="checkbox"
+        checked={reveal}
+        disabled={disabled}
+        onChange={(e) => setReveal(e.target.checked)}
+      />
+    </label>
   );
 }
 function Settings({
@@ -513,6 +541,7 @@ function NewGame() {
   const [name, setName] = useState(""),
     [single, setSingle] = useState(true),
     [mutual, setMutual] = useState(true),
+    [reveal, setReveal] = useState(false),
     action = useAction();
   return (
     <>
@@ -525,6 +554,7 @@ function NewGame() {
               name,
               single_cycle: single,
               allow_mutual_pairs: mutual,
+              reveal_pairs: reveal,
             });
             go("/game/" + g.id);
           });
@@ -556,6 +586,7 @@ function NewGame() {
               setSingle={setSingle}
               setMutual={setMutual}
             />
+            <RevealToggle reveal={reveal} setReveal={setReveal} />
           </div>
         </Section>
         <ErrorText text={action.error} />
@@ -668,7 +699,7 @@ function GameDetails({ g, reload }: { g: Game; reload: () => void }) {
                 : "идёт набор"}
             {g.round > 1 && " · розыгрыш №" + g.round}
             <br />
-            {rulesText(g.single_cycle, g.allow_mutual_pairs)}
+            {rulesText(g.single_cycle, g.allow_mutual_pairs, g.reveal_pairs)}
           </>
         }
       />
@@ -731,6 +762,22 @@ function GameDetails({ g, reload }: { g: Game; reload: () => void }) {
       {g.is_owner && !g.started && !g.finished && (
         <DrawPanel g={g} reload={reload} />
       )}
+      {g.is_owner && g.started && !g.finished && (
+        <Section title="Завершение">
+          <div className="card list-card">
+            <RevealToggle
+              reveal={g.reveal_pairs}
+              disabled={action.busy}
+              setReveal={(v) =>
+                void action.run(async () => {
+                  await api("/games/" + g.id, "PATCH", { reveal_pairs: v });
+                  reload();
+                })
+              }
+            />
+          </div>
+        </Section>
+      )}
       {archive.length > 0 && (
         <details className="section archive">
           <summary className="section-title">Прошлые розыгрыши</summary>
@@ -778,6 +825,29 @@ function GameDetails({ g, reload }: { g: Game; reload: () => void }) {
           Завершить игру
         </button>
       )}
+      {g.is_member && !g.started && !g.finished && (
+        <button
+          className="danger full"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              if (
+                !window.confirm(
+                  g.is_owner
+                    ? "Выйти из числа участников? Вы останетесь организатором, но не попадёте в жеребьёвку."
+                    : "Выйти из игры? Организатор получит уведомление.",
+                )
+              )
+                return;
+              await api("/games/" + g.id + "/leave", "POST", {});
+              if (g.is_owner) reload();
+              else go("/");
+            })
+          }
+        >
+          Выйти из игры
+        </button>
+      )}
     </>
   );
 }
@@ -817,7 +887,7 @@ function ThreadList({
           title={
             t.side === "receiver"
               ? "🎁 " + t.counterpart_name
-              : "🎅 Тайный Санта"
+              : "🎅 " + (t.counterpart_name || "Тайный Санта")
           }
           subtitle={
             (t.side === "receiver" ? "вы дарите" : "дарит вам") +
@@ -888,6 +958,7 @@ function InviteLink({ game: g }: { game: Game }) {
 function DrawPanel({ g, reload }: { g: Game; reload: () => void }) {
   const [single, setSingle] = useState(g.single_cycle),
     [mutual, setMutual] = useState(g.allow_mutual_pairs),
+    [reveal, setReveal] = useState(g.reveal_pairs),
     [name, setName] = useState(g.name),
     [report, setReport] = useState<Readiness>(),
     [force, setForce] = useState(false),
@@ -897,6 +968,7 @@ function DrawPanel({ g, reload }: { g: Game; reload: () => void }) {
   const changed =
     single !== g.single_cycle ||
     mutual !== g.allow_mutual_pairs ||
+    reveal !== g.reveal_pairs ||
     name !== g.name;
   return (
     <>
@@ -927,6 +999,13 @@ function DrawPanel({ g, reload }: { g: Game; reload: () => void }) {
               setNotice("");
             }}
           />
+          <RevealToggle
+            reveal={reveal}
+            setReveal={(v) => {
+              setReveal(v);
+              setNotice("");
+            }}
+          />
         </div>
         {changed && (
           <button
@@ -938,12 +1017,14 @@ function DrawPanel({ g, reload }: { g: Game; reload: () => void }) {
                   name,
                   single_cycle: single,
                   allow_mutual_pairs: mutual,
+                  reveal_pairs: reveal,
                 });
                 setReport(undefined);
                 reload();
                 setName(saved.name);
                 setSingle(saved.single_cycle);
                 setMutual(saved.allow_mutual_pairs);
+                setReveal(saved.reveal_pairs);
                 setNotice("Сохранено");
               })
             }
@@ -1110,6 +1191,33 @@ function MembersPanel({
                       {memberStatus(m)}
                     </small>
                   </span>
+                  {m.id !== tg?.initDataUnsafe.user?.id && (
+                    <button
+                      className="link-button"
+                      disabled={action.busy}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "Передать роль организатора участнику «" +
+                              m.name +
+                              "»? Вы больше не сможете управлять игрой" +
+                              (g.is_member
+                                ? "."
+                                : " и потеряете к ней доступ, потому что сами не участвуете."),
+                          )
+                        )
+                          void action.run(async () => {
+                            await api("/games/" + g.id + "/owner", "POST", {
+                              to: m.id,
+                            });
+                            if (g.is_member) onChange();
+                            else go("/");
+                          });
+                      }}
+                    >
+                      Сделать организатором
+                    </button>
+                  )}
                   <button
                     className="link-button danger-link"
                     disabled={action.busy}
@@ -1535,6 +1643,79 @@ function Delivery({ thread, reload }: { thread: Thread; reload: () => void }) {
     </div>
   );
 }
+function Reveal({ thread, reload }: { thread: Thread; reload: () => void }) {
+  const action = useAction();
+  const send = (path: string, body: unknown) =>
+    void action.run(async () => {
+      await api("/threads/" + thread.key + path, "POST", body);
+      reload();
+    });
+  let content: ReactNode = null;
+  if (thread.side === "santa") {
+    if (thread.reveal === "")
+      content = (
+        <div className="delivery-row">
+          <span className="delivery-line hint">Хотите узнать, кто дарит?</span>
+          <button
+            className="small secondary"
+            disabled={action.busy}
+            onClick={() => send("/reveal-request", {})}
+          >
+            Узнать, кто Санта
+          </button>
+        </div>
+      );
+    else if (thread.reveal === "requested")
+      content = (
+        <p className="delivery-line hint">
+          Спросили Санту, кто он. Ответ придёт в бот.
+        </p>
+      );
+    else if (thread.reveal === "declined")
+      content = (
+        <p className="delivery-line hint">Санта решил остаться тайным.</p>
+      );
+  } else if (thread.reveal === "requested")
+    content = (
+      <div className="delivery-row">
+        <span className="delivery-line">Получатель хочет узнать, кто вы</span>
+        <button
+          className="small"
+          disabled={action.busy}
+          onClick={() => send("/reveal", { reveal: true })}
+        >
+          Рассказать
+        </button>
+        <button
+          className="small secondary"
+          disabled={action.busy}
+          onClick={() => send("/reveal", { reveal: false })}
+        >
+          Остаться тайным
+        </button>
+      </div>
+    );
+  else if (thread.reveal !== "revealed")
+    content = (
+      <button
+        className="link-button"
+        disabled={action.busy}
+        onClick={() => {
+          if (window.confirm("Рассказать получателю, что его Санта — вы?"))
+            send("/reveal", { reveal: true });
+        }}
+      >
+        Рассказать, кто я
+      </button>
+    );
+  if (!content && !action.error) return null;
+  return (
+    <div className="delivery">
+      {content}
+      <ErrorText text={action.error} />
+    </div>
+  );
+}
 function Composer({
   threadKey,
   onSent,
@@ -1644,16 +1825,25 @@ function Chat({ threadKey, gameId }: { threadKey: string; gameId: string }) {
   return (
     <div className="chat">
       <div className="chat-head">
-        <h1>{isSanta ? "🎁 " + thread.counterpart_name : "🎅 Тайный Санта"}</h1>
+        <h1>
+          {isSanta
+            ? "🎁 " + thread.counterpart_name
+            : "🎅 " + (thread.counterpart_name || "Тайный Санта")}
+        </h1>
         <p className="hint">
           {isSanta
-            ? "Вы дарите. Ваше имя скрыто, не подписывайтесь."
-            : "Дарит вам. Кто это, не видно."}
+            ? thread.reveal === "revealed"
+              ? "Вы дарите. Получатель знает, кто вы."
+              : "Вы дарите. Ваше имя скрыто, не подписывайтесь."
+            : thread.reveal === "revealed"
+              ? "Дарит вам."
+              : "Дарит вам. Кто это, не видно."}
           {" · "}
           {thread.game_name}
           {thread.read_only && ", розыгрыш №" + thread.round}
         </p>
         <Delivery thread={thread} reload={reload} />
+        {!thread.read_only && <Reveal thread={thread} reload={reload} />}
       </div>
       <ErrorText text={error} />
       <Feed
