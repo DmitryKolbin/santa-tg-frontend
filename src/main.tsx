@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import {
   api,
   download,
+  fetchFile,
   tg,
   type Game,
   type GameMember,
@@ -1438,6 +1439,66 @@ function dayLabel(date: Date) {
   if (date.toDateString() === yesterday.toDateString()) return "Вчера";
   return dayFormat.format(date);
 }
+const canPreview = (type = "") => /^(image|video|audio)\//.test(type);
+// Set while the viewer is open, so that Telegram's back button closes it first.
+let closeViewer: (() => void) | undefined;
+// Viewer shows an attachment inside the Mini App: a blob: URL only exists in this
+// page, so Telegram cannot open it in the browser.
+function Viewer({
+  url,
+  message,
+  onClose,
+}: {
+  url: string;
+  message: Message;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    [failed, setFailed] = useState(false),
+    type = message.file_type ?? "",
+    onError = () => setFailed(true);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    closeViewer = onClose;
+    return () => {
+      closeViewer = undefined;
+    };
+  }, [onClose]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return (
+    <dialog
+      ref={dialog}
+      className="viewer"
+      aria-label={message.file_name}
+      onClose={onClose}
+    >
+      <div className="viewer-bar">
+        <span>{message.file_name}</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Закрыть"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+      <div className="viewer-body">
+        {failed ? (
+          <p>Не удалось показать файл</p>
+        ) : type.startsWith("image/") ? (
+          <img src={url} alt={message.file_name} onError={onError} />
+        ) : type.startsWith("video/") ? (
+          <video src={url} controls playsInline onError={onError} />
+        ) : (
+          <audio src={url} controls onError={onError} />
+        )}
+      </div>
+    </dialog>
+  );
+}
 const nearBottom = () =>
   window.innerHeight + window.scrollY >=
   document.documentElement.scrollHeight - 120;
@@ -1456,7 +1517,14 @@ function Feed({
 }) {
   const [messages, setMessages] = useState<Message[]>([]),
     [error, setError] = useState(""),
-    [loading, setLoading] = useState(true);
+    [loading, setLoading] = useState(true),
+    [preview, setPreview] = useState<{ url: string; message: Message }>();
+  const closePreview = useCallback(() => setPreview(undefined), []);
+  const openFile = async (m: Message) => {
+    if (!canPreview(m.file_type)) return download(m.file_key!, m.file_name!);
+    const blob = await fetchFile(m.file_key!);
+    setPreview({ url: URL.createObjectURL(blob), message: m });
+  };
   const action = useAction(),
     loadRef = useRef<() => Promise<void>>(undefined),
     stick = useRef(true);
@@ -1545,9 +1613,7 @@ function Feed({
                   <button
                     className="attachment"
                     disabled={action.busy}
-                    onClick={() =>
-                      void action.run(() => download(m.file_key!, m.file_name!))
-                    }
+                    onClick={() => void action.run(() => openFile(m))}
                   >
                     <span aria-hidden="true">📎</span> {m.file_name}
                   </button>
@@ -1558,6 +1624,7 @@ function Feed({
           );
         })
       )}
+      {preview && <Viewer {...preview} onClose={closePreview} />}
     </div>
   );
 }
@@ -1902,7 +1969,10 @@ function App() {
     };
   }, []);
   const parts = path.split("/").filter(Boolean);
-  const back = () => go(parts[0] === "chat" ? "/game/" + parts[2] : "/");
+  const back = () => {
+    if (closeViewer) closeViewer();
+    else go(parts[0] === "chat" ? "/game/" + parts[2] : "/");
+  };
   useEffect(() => {
     if (path === "/") tg?.BackButton.hide();
     else tg?.BackButton.show();

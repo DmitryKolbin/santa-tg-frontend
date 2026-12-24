@@ -56,7 +56,7 @@ export async function api<T>(
   }
   return response.json();
 }
-export async function download(key: string, name: string) {
+export async function fetchFile(key: string) {
   const response = await fetch(
     API_URL + "/api/files/" + encodeURIComponent(key),
     {
@@ -64,7 +64,10 @@ export async function download(key: string, name: string) {
     },
   );
   if (!response.ok) throw new Error("Файл недоступен");
-  const blob = await response.blob(),
+  return response.blob();
+}
+export async function download(key: string, name: string) {
+  const blob = await fetchFile(key),
     url = URL.createObjectURL(blob),
     link = document.createElement("a");
   link.href = url;
