@@ -1455,6 +1455,7 @@ function Viewer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     [failed, setFailed] = useState(false),
+    action = useAction(),
     type = message.file_type ?? "",
     onError = () => setFailed(true);
   useEffect(() => {
@@ -1478,6 +1479,18 @@ function Viewer({
         <span>{message.file_name}</span>
         <button
           type="button"
+          className="viewer-save"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(() =>
+              download(message.file_key!, message.file_name!),
+            )
+          }
+        >
+          Скачать
+        </button>
+        <button
+          type="button"
           className="icon-button"
           aria-label="Закрыть"
           onClick={onClose}
@@ -1485,6 +1498,7 @@ function Viewer({
           ×
         </button>
       </div>
+      <ErrorText text={action.error} />
       <div className="viewer-body">
         {failed ? (
           <p>Не удалось показать файл</p>

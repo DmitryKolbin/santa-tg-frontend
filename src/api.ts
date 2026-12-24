@@ -18,6 +18,8 @@ export interface TelegramApp {
   };
   openTelegramLink(url: string): void;
   openLink?: (url: string) => void;
+  isVersionAtLeast?: (version: string) => boolean;
+  downloadFile?: (params: { url: string; file_name: string }) => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
 }
@@ -66,14 +68,17 @@ export async function fetchFile(key: string) {
   if (!response.ok) throw new Error("Файл недоступен");
   return response.blob();
 }
+// download hands Telegram a short-lived public link: it cannot open blob: URLs
+// or send the Authorization header. Clients before Bot API 8.0 use the browser.
 export async function download(key: string, name: string) {
-  const blob = await fetchFile(key),
-    url = URL.createObjectURL(blob),
-    link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const { path } = await api<{ path: string }>(
+      "/files/" + encodeURIComponent(key) + "/link",
+    ),
+    url = new URL(API_URL + path, location.href).href;
+  if (tg?.downloadFile && tg.isVersionAtLeast?.("8.0"))
+    tg.downloadFile({ url, file_name: name });
+  else if (tg?.openLink) tg.openLink(url);
+  else window.open(url, "_blank", "noopener");
 }
 export interface Game {
   id: number;

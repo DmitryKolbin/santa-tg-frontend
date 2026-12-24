@@ -688,6 +688,12 @@ a {
 .viewer-bar .icon-button {
   color: #fff;
 }
+.viewer-save {
+  min-height: 36px;
+  padding: 0 10px;
+  background: none;
+  color: #fff;
+}
 .viewer-body {
   flex: 1;
   min-height: 0;
